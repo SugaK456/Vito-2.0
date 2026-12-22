@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vito v2.0</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d0d0f">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vito 2.0">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;700&family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
@@ -28,6 +36,22 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 #power{min-height:48px;padding:0 28px;border-radius:999px;border:1px solid #444;font-weight:500;transition:background .2s,border-color .2s}
 #power:hover{background:#1a1a1a;border-color:var(--acc)}
 @keyframes fadein{to{opacity:1}}
+#pwa{position:fixed;inset:0;z-index:7;display:grid;place-items:center;padding:24px;background:#000;opacity:0;transition:opacity .6s ease}
+#pwa[hidden]{display:none}
+#pwa.on{opacity:1}
+.pwa-card{width:min(100%,340px);text-align:center;background:#141519;border:1px solid #2a2b31;border-radius:24px;padding:28px 22px 20px;box-shadow:0 24px 60px rgba(0,0,0,.6);transform:translateY(12px) scale(.98);transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+#pwa.on .pwa-card{transform:none}
+.pwa-ic{display:block;width:76px;height:76px;margin:0 auto 6px;border-radius:18px;box-shadow:0 8px 22px rgba(255,107,74,.28)}
+.pwa-name{font-size:13px;color:#bdbdbd;margin-bottom:18px}
+.pwa-msg{margin:0 0 12px;font-size:19px;font-weight:500;line-height:1.38;color:#f4f4f4}
+.pwa-how{margin:0 0 20px;font-size:14px;line-height:1.55;color:#a3a3a3}
+.pwa-how b{color:#f0f0f0;font-weight:500}
+.pwa-how svg{width:1.15em;height:1.15em;vertical-align:-.22em;margin:0 .12em;color:#f0f0f0}
+#pwaGo{display:block;width:100%;min-height:50px;border-radius:999px;background:var(--acc);color:#fff;font-weight:500;font-size:16px;margin-bottom:10px;box-shadow:0 8px 20px rgba(255,107,74,.25)}
+#pwaGo[hidden]{display:none}
+#pwaSkip{display:block;width:100%;min-height:46px;border-radius:999px;border:1px solid #444;color:#d6d6d6;font-size:15px}
+#pwaSkip:hover{border-color:var(--acc)}
+body.pwa-wait .intro-in{animation-play-state:paused}
 
 .device{--w:min(92vw,400px,calc((100svh - 32px)*.52));width:var(--w);font-size:calc(var(--w)/24);height:46em;border-radius:2.2em 2.2em 5.5em 2.2em;background:linear-gradient(160deg,#f7f6f3 0%,var(--shell) 45%,var(--shell2) 100%);box-shadow:0 2.5em 5em rgba(0,0,0,.55),inset 0 .15em .2em rgba(255,255,255,.9),inset 0 -.4em .8em rgba(0,0,0,.12);position:relative;padding:1.8em 1.6em 0;opacity:0;transform:translateY(1.5em) scale(.97);transition:opacity 1.2s ease,transform 1.2s cubic-bezier(.2,.8,.2,1)}
 .device.on{opacity:1;transform:none}
@@ -345,6 +369,59 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
     <button id="power" type="button">Accendi</button>
   </div>
 </div>
+
+<div id="pwa" hidden>
+  <div class="pwa-card" role="dialog" aria-modal="true" aria-labelledby="pwaMsg">
+    <img class="pwa-ic" src="icon-192.png" alt="" onerror="this.remove()">
+    <div class="pwa-name">Vito 2.0</div>
+    <p class="pwa-msg" id="pwaMsg">Si consiglia di installare l'app web temporaneamente per un'esperienza migliore.</p>
+    <p class="pwa-how" id="pwaHow"></p>
+    <button id="pwaGo" type="button" hidden>Installa l'app</button>
+    <button id="pwaSkip" type="button">Continua senza installare</button>
+  </div>
+</div>
+<script>
+/* app installabile: consiglio prima di "Accendi" (non appare se l'app è già aperta dalla Home) */
+(() => {
+  const $p = id => document.getElementById(id);
+  const pwa = $p('pwa'), how = $p('pwaHow'), go = $p('pwaGo'), skip = $p('pwaSkip');
+  const mode = m => !!(window.matchMedia && matchMedia('(display-mode: ' + m + ')').matches);
+  const installed = mode('standalone') || mode('fullscreen') || mode('minimal-ui') || navigator.standalone === true;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg>';
+  let deferred = null, open = false, done = false;
+  function render(){
+    if(done) return;
+    if(deferred){ go.hidden = false; how.innerHTML = 'Poi la trovi nella schermata Home, e potrai toglierla quando vuoi.'; }
+    else if(ios){ go.hidden = true; how.innerHTML = 'Tocca ' + SHARE + '<b>Condividi</b> (se non lo vedi, prima <b>⋯</b>), poi <b>Aggiungi alla schermata Home</b>. Dopo apri <b>Vito 2.0</b> dalla Home.'; }
+    else { go.hidden = true; how.innerHTML = 'Apri il menu <b>⋮</b> del browser e tocca <b>Installa app</b> o <b>Aggiungi a schermata Home</b>. Dopo apri <b>Vito 2.0</b> dalla Home.'; }
+  }
+  function close(){
+    if(!open) return; open = false;
+    pwa.classList.remove('on'); document.body.classList.remove('pwa-wait');
+    setTimeout(() => { pwa.hidden = true; }, 600);
+  }
+  window.__pwaOpen = () => open;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; render(); });
+  addEventListener('appinstalled', () => {
+    deferred = null; done = true; go.hidden = true;
+    how.innerHTML = '<b>Fatto!</b> Ora apri <b>Vito 2.0</b> dalla schermata Home.';
+    skip.textContent = 'Continua qui';
+  });
+  go.addEventListener('click', async () => {
+    const d = deferred; if(!d) return; deferred = null;
+    try{ await d.prompt(); const r = await d.userChoice; if(!r || r.outcome !== 'accepted') render(); }catch(err){ render(); }
+  });
+  skip.addEventListener('click', close);
+  document.addEventListener('keydown', e => { if(!open) return; e.stopImmediatePropagation(); if(e.key === 'Escape') close(); }, true);
+  if('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')){
+    addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  }
+  if(installed) return;
+  open = true; document.body.classList.add('pwa-wait'); render(); pwa.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => pwa.classList.add('on')));
+})();
+</script>
 
 <div class="device" id="device" aria-label="Console Vito 2.0">
   <div class="bezel">
